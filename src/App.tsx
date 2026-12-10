@@ -111,7 +111,7 @@ export default function App() {
   const alerts = useMemo(() => (forecast ? forecastAlerts(forecast) : []), [forecast])
   const ranked = useMemo(() => (forecast ? topCrops(recs, forecast) : []), [recs, forecast])
   const sowNow = recs.filter((r) => r.nowScore >= 0.75)
-  const normalizedSearch = normalizeText(search)
+  const normalizedSearch = normalizeText(search.trim())
   const calendarRecs = recs.filter(
     (r) => (!onlyIdeal || r.nowScore >= 0.75) && normalizeText(r.crop.name).includes(normalizedSearch),
   )
