@@ -6,6 +6,7 @@ import {
   fetchHistory,
   forecastAlerts,
   recommend,
+  topCrops,
   type City,
   type Crop,
   type ForecastDay,
@@ -15,19 +16,41 @@ import './App.css'
 
 const ALERT_ICON = { helada: '❄️', lluvia: '🌧️', calor: '🔥' } as const
 
+function normalizeText(value: string) {
+  return value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
+}
+
 export default function App() {
   const [cities, setCities] = useState<City[]>([])
   const [crops, setCrops] = useState<Crop[]>([])
   const [cityId, setCityId] = useState<number | null>(null)
+  const [region, setRegion] = useState('')
   const [stats, setStats] = useState<MonthStats[] | null>(null)
   const [forecast, setForecast] = useState<ForecastDay[] | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [dataError, setDataError] = useState<string | null>(null)
+  const [locationMessage, setLocationMessage] = useState<string | null>(null)
+  const [locating, setLocating] = useState(false)
+  const [search, setSearch] = useState('')
+  const [onlyIdeal, setOnlyIdeal] = useState(false)
   const [consultas, setConsultas] = useState(0)
 
   useEffect(() => {
-    supabase.from('cities').select('*').order('lat', { ascending: false }).then(({ data }) => setCities(data ?? []))
-    supabase.from('crops').select('*').order('name').then(({ data }) => setCrops(data ?? []))
+    let cancelled = false
+    Promise.all([
+      supabase.from('cities').select('*').order('lat', { ascending: false }),
+      supabase.from('crops').select('*').order('name'),
+    ]).then(([cityResult, cropResult]) => {
+      if (cancelled) return
+      setCities(cityResult.data ?? [])
+      setCrops(cropResult.data ?? [])
+      const errors = [
+        cityResult.error && `No se pudieron cargar las ciudades: ${cityResult.error.message}`,
+        cropResult.error && `No se pudieron cargar las verduras: ${cropResult.error.message}`,
+      ].filter(Boolean)
+      setDataError(errors.length ? errors.join(' · ') : null)
+    })
     supabase
       .from('consultas')
       .select('*', { count: 'exact', head: true })
@@ -39,14 +62,25 @@ export default function App() {
       )
       .subscribe()
     return () => {
+      cancelled = true
       supabase.removeChannel(ch)
     }
   }, [])
 
   const city = cities.find((c) => c.id === cityId) ?? null
+  const regions = useMemo(() => {
+    const northernmost = new Map<string, number>()
+    for (const c of cities) northernmost.set(c.region, Math.max(northernmost.get(c.region) ?? -Infinity, c.lat))
+    return [...northernmost.entries()].sort((a, b) => b[1] - a[1]).map(([name]) => name)
+  }, [cities])
+  const visibleCities = region ? cities.filter((c) => c.region === region) : cities
 
   useEffect(() => {
-    if (!city) return
+    let cancelled = false
+    if (!city) {
+      setLoading(false)
+      return
+    }
     setLoading(true)
     setError(null)
     setStats(null)
@@ -54,11 +88,19 @@ export default function App() {
     supabase.from('consultas').insert({ city_id: city.id }).then(() => {})
     Promise.all([fetchHistory(city), fetchForecast(city)])
       .then(([h, f]) => {
+        if (cancelled) return
         setStats(h)
         setForecast(f)
       })
-      .catch((e) => setError(String(e.message ?? e)))
-      .finally(() => setLoading(false))
+      .catch((e) => {
+        if (!cancelled) setError(String(e.message ?? e))
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
   }, [city])
 
   const currentMonth = new Date().getMonth()
@@ -67,7 +109,68 @@ export default function App() {
     [stats, crops, currentMonth],
   )
   const alerts = useMemo(() => (forecast ? forecastAlerts(forecast) : []), [forecast])
+  const ranked = useMemo(() => (forecast ? topCrops(recs, forecast) : []), [recs, forecast])
   const sowNow = recs.filter((r) => r.nowScore >= 0.75)
+  const normalizedSearch = normalizeText(search)
+  const calendarRecs = recs.filter(
+    (r) => (!onlyIdeal || r.nowScore >= 0.75) && normalizeText(r.crop.name).includes(normalizedSearch),
+  )
+
+  function locateCity() {
+    setLocationMessage(null)
+    if (!navigator.geolocation) {
+      setLocationMessage('Tu navegador no permite acceder a la ubicación.')
+      return
+    }
+    setLocating(true)
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        if (!cities.length) {
+          setLocationMessage('Aún no hay ciudades disponibles para comparar tu ubicación.')
+          setLocating(false)
+          return
+        }
+        const latitude = (coords.latitude * Math.PI) / 180
+        const nearest = cities.reduce((best, candidate) => {
+          const candidateLat = (candidate.lat * Math.PI) / 180
+          const deltaLat = candidateLat - latitude
+          const deltaLon = ((candidate.lon - coords.longitude) * Math.PI) / 180
+          const distance =
+            2 *
+            Math.asin(
+              Math.sqrt(
+                Math.sin(deltaLat / 2) ** 2 +
+                  Math.cos(latitude) * Math.cos(candidateLat) * Math.sin(deltaLon / 2) ** 2,
+              ),
+            )
+          const bestLat = (best.lat * Math.PI) / 180
+          const bestDeltaLat = bestLat - latitude
+          const bestDeltaLon = ((best.lon - coords.longitude) * Math.PI) / 180
+          const bestDistance =
+            2 *
+            Math.asin(
+              Math.sqrt(
+                Math.sin(bestDeltaLat / 2) ** 2 +
+                  Math.cos(latitude) * Math.cos(bestLat) * Math.sin(bestDeltaLon / 2) ** 2,
+              ),
+            )
+          return distance < bestDistance ? candidate : best
+        })
+        setRegion(nearest.region)
+        setCityId(nearest.id)
+        setLocationMessage(`Ciudad más cercana: ${nearest.name}, ${nearest.region}.`)
+        setLocating(false)
+      },
+      (positionError) => {
+        setLocationMessage(
+          positionError.code === 1
+            ? 'Permiso de ubicación denegado. Puedes elegir una ciudad manualmente.'
+            : 'No se pudo determinar tu ubicación. Puedes elegir una ciudad manualmente.',
+        )
+        setLocating(false)
+      },
+    )
+  }
 
   return (
     <main className="wrap">
@@ -75,28 +178,88 @@ export default function App() {
         <h1>🌱 SiembraChile</h1>
         <p className="tag">
           ¿Qué y cuándo sembrar en tu ciudad? Cruzamos 36 meses de clima real con el pronóstico de 16 días para
-          recomendar la siembra de verduras de la canasta básica.
+          recomendar la siembra de las verduras disponibles.
         </p>
-        <p className="stats">{consultas} consultas de agricultores · en vivo</p>
+        <p className="stats">
+          {cities.length} ciudades · {crops.length} verduras · {consultas} consultas en vivo
+        </p>
       </header>
 
-      <label className="picker">
-        <span>Elige tu ciudad</span>
-        <select value={cityId ?? ''} onChange={(e) => setCityId(Number(e.target.value) || null)}>
-          <option value="">— Selecciona —</option>
-          {cities.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name} · {c.region}
-            </option>
-          ))}
-        </select>
-      </label>
+      <div className="controls">
+        <label className="picker">
+          <span>Región</span>
+          <select
+            value={region}
+            onChange={(event) => {
+              const value = event.target.value
+              setRegion(value)
+              if (city && value && city.region !== value) setCityId(null)
+            }}
+          >
+            <option value="">Todas las regiones</option>
+            {regions.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="picker">
+          <span>Elige tu ciudad</span>
+          <select value={cityId ?? ''} onChange={(e) => setCityId(Number(e.target.value) || null)}>
+            <option value="">— Selecciona —</option>
+            {visibleCities.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name} · {c.region}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button className="location-button" type="button" onClick={locateCity} disabled={locating}>
+          {locating ? 'Buscando…' : '📍 Usar mi ubicación'}
+        </button>
+      </div>
+      <p className="privacy-note">Tu ubicación se usa solo en este dispositivo para elegir la ciudad más cercana; no se envía ni se guarda.</p>
+      {locationMessage && (
+        <p className="location-message" role="status">
+          {locationMessage}
+        </p>
+      )}
 
       {loading && <p className="muted">Analizando 36 meses de clima en {city?.name}…</p>}
-      {error && <p className="error">{error}</p>}
+      {(dataError || error) && <p className="error">{dataError || error}</p>}
 
       {city && stats && forecast && (
         <>
+          <section className="panel">
+            <h2>Top 10 para sembrar ahora en {city.name}</h2>
+            {ranked.length ? (
+              <ol className="ranked-list">
+                {ranked.map((item, index) => (
+                  <li key={item.rec.crop.id}>
+                    <span className="rank">{index + 1}</span>
+                    <div className="ranked-copy">
+                      <strong>
+                        {item.rec.crop.emoji} {item.rec.crop.name}
+                      </strong>
+                      <span className="combined-score">{Math.round(item.combined * 100)}%</span>
+                      <small>
+                        histórico {Math.round(item.rec.nowScore * 100)}% · pronóstico{' '}
+                        {Math.round(item.forecastScore * 100)}%
+                        {item.rec.nowScore < 0.75 && item.rec.nextMonth !== null && (
+                          <> · mejor desde {MONTHS[item.rec.nextMonth]}</>
+                        )}
+                      </small>
+                      {item.frostRisk && <span className="frost-badge">⚠️ riesgo de helada próximos días</span>}
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <p className="muted">No hay verduras disponibles para recomendar.</p>
+            )}
+          </section>
+
           <section className="panel">
             <h2>Siembra ahora en {city.name} ({MONTHS[currentMonth]})</h2>
             {sowNow.length ? (
@@ -129,40 +292,61 @@ export default function App() {
 
           <section className="panel">
             <h2>Calendario de siembra</h2>
-            <div className="table-wrap">
-              <table className="cal">
-                <thead>
-                  <tr>
-                    <th>Cultivo</th>
-                    {MONTHS.map((m, i) => (
-                      <th key={m} className={i === currentMonth ? 'now' : ''}>
-                        {m}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {recs.map((r) => (
-                    <tr key={r.crop.id}>
-                      <td className="crop">
-                        {r.crop.emoji} {r.crop.name}
-                      </td>
-                      {r.scores.map((s, m) => (
-                        <td
-                          key={m}
-                          className={`cell ${s >= 0.75 ? 'good' : s >= 0.4 ? 'mid' : 'bad'} ${m === currentMonth ? 'now' : ''}`}
-                          title={`${Math.round(s * 100)}% del ciclo con clima apto`}
-                        />
+            <div className="calendar-controls">
+              <label className="search-control">
+                <span>Buscar verdura</span>
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="Ej. tomate"
+                />
+              </label>
+              <label className="checkbox-control">
+                <input type="checkbox" checked={onlyIdeal} onChange={(event) => setOnlyIdeal(event.target.checked)} />
+                <span>Solo ideales este mes</span>
+              </label>
+            </div>
+            {calendarRecs.length ? (
+              <div className="table-wrap">
+                <table className="cal">
+                  <thead>
+                    <tr>
+                      <th>Cultivo</th>
+                      {MONTHS.map((m, i) => (
+                        <th key={m} className={i === currentMonth ? 'now' : ''}>
+                          {m}
+                        </th>
                       ))}
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <p className="legend">
-              <span className="cell good" /> ideal <span className="cell mid" /> posible <span className="cell bad" /> no
-              recomendado
-            </p>
+                  </thead>
+                  <tbody>
+                    {calendarRecs.map((r) => (
+                      <tr key={r.crop.id}>
+                        <td className="crop">
+                          {r.crop.emoji} {r.crop.name}
+                        </td>
+                        {r.scores.map((s, m) => (
+                          <td
+                            key={m}
+                            className={`cell ${s >= 0.75 ? 'good' : s >= 0.4 ? 'mid' : 'bad'} ${m === currentMonth ? 'now' : ''}`}
+                            title={`${Math.round(s * 100)}% del ciclo con clima apto`}
+                          />
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="muted">Sin resultados</p>
+            )}
+            {calendarRecs.length > 0 && (
+              <p className="legend">
+                <span className="cell good" /> ideal <span className="cell mid" /> posible <span className="cell bad" /> no
+                recomendado
+              </p>
+            )}
           </section>
 
           <section className="panel">

@@ -33,7 +33,7 @@ export async function fetchHistory(city: City): Promise<MonthStats[]> {
   const url =
     `https://archive-api.open-meteo.com/v1/archive?latitude=${city.lat}&longitude=${city.lon}` +
     `&start_date=${iso(start)}&end_date=${iso(end)}` +
-    `&daily=temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=America%2FSantiago`
+    `&daily=temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=auto`
   const res = await fetch(url)
   if (!res.ok) throw new Error('No se pudo obtener el historial climático')
   const json = await res.json()
@@ -43,7 +43,7 @@ export async function fetchHistory(city: City): Promise<MonthStats[]> {
     temperature_2m_min: (number | null)[]
     precipitation_sum: (number | null)[]
   }
-  const acc = Array.from({ length: 12 }, () => ({ n: 0, tmin: 0, tmax: 0, frost: 0, rain: 0, months: new Set<string>() }))
+  const acc = Array.from({ length: 12 }, () => ({ n: 0, tmin: 0, tmax: 0, frost: 0, rain: 0 }))
   d.time.forEach((t, i) => {
     const tmax = d.temperature_2m_max[i]
     const tmin = d.temperature_2m_min[i]
@@ -55,10 +55,8 @@ export async function fetchHistory(city: City): Promise<MonthStats[]> {
     a.tmax += tmax
     if (tmin <= 0) a.frost++
     a.rain += d.precipitation_sum[i] ?? 0
-    a.months.add(t.slice(0, 7))
   })
   return acc.map((a, month) => {
-    const years = Math.max(1, a.months.size)
     const tMinMean = a.tmin / Math.max(1, a.n)
     const tMaxMean = a.tmax / Math.max(1, a.n)
     return {
@@ -66,8 +64,8 @@ export async function fetchHistory(city: City): Promise<MonthStats[]> {
       tMinMean,
       tMaxMean,
       tMean: (tMinMean + tMaxMean) / 2,
-      frostDays: a.frost / years,
-      rainMm: a.rain / years,
+      frostDays: (a.frost / Math.max(1, a.n)) * 30.4,
+      rainMm: (a.rain / Math.max(1, a.n)) * 30.4,
     }
   })
 }
@@ -75,7 +73,7 @@ export async function fetchHistory(city: City): Promise<MonthStats[]> {
 export async function fetchForecast(city: City): Promise<ForecastDay[]> {
   const url =
     `https://api.open-meteo.com/v1/forecast?latitude=${city.lat}&longitude=${city.lon}` +
-    `&daily=temperature_2m_max,temperature_2m_min,precipitation_sum&forecast_days=16&timezone=America%2FSantiago`
+    `&daily=temperature_2m_max,temperature_2m_min,precipitation_sum&forecast_days=16&timezone=auto`
   const res = await fetch(url)
   if (!res.ok) throw new Error('No se pudo obtener el pronóstico')
   const d = (await res.json()).daily
@@ -121,6 +119,34 @@ export function recommend(crops: Crop[], stats: MonthStats[], currentMonth: numb
       return { crop, scores, bestMonths, nowScore: scores[currentMonth], nextMonth }
     })
     .sort((a, b) => b.nowScore - a.nowScore || b.bestMonths.length - a.bestMonths.length)
+}
+
+export function forecastFit(crop: Crop, days: ForecastDay[]): number {
+  if (!days.length) return 0
+  const suitable = days.filter(
+    (d) =>
+      (!crop.frost_sensitive || d.tMin > 1) &&
+      d.tMax <= crop.t_max + 5 &&
+      (d.tMin + d.tMax) / 2 >= crop.t_min - 2,
+  )
+  return suitable.length / days.length
+}
+
+export type Ranked = { rec: Recommendation; forecastScore: number; combined: number; frostRisk: boolean }
+
+export function topCrops(recs: Recommendation[], days: ForecastDay[], n = 10): Ranked[] {
+  return recs
+    .map((rec) => {
+      const forecastScore = forecastFit(rec.crop, days)
+      return {
+        rec,
+        forecastScore,
+        combined: 0.6 * rec.nowScore + 0.4 * forecastScore,
+        frostRisk: rec.crop.frost_sensitive && days.some((d) => d.tMin <= 1),
+      }
+    })
+    .sort((a, b) => b.combined - a.combined)
+    .slice(0, n)
 }
 
 export type Alert = { date: string; kind: 'helada' | 'lluvia' | 'calor'; detail: string }
