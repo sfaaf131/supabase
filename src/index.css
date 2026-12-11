@@ -1,2 +1,6 @@
-:root { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; color: #ededed; background: #111; }
-body { margin: 0; }
+:root {
+  font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #e6ebe8;
+  background: #0b0d0c;
+}
+body { margin: 0; min-width: 320px; min-height: 100vh; background: #0b0d0c; }

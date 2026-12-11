@@ -26,7 +26,35 @@ function iso(d: Date) {
   return d.toISOString().slice(0, 10)
 }
 
+const HISTORY_CACHE_TTL = 7 * 24 * 60 * 60 * 1000
+const FORECAST_CACHE_TTL = 60 * 60 * 1000
+
+function readCache<T>(key: string, ttl: number): T | null {
+  try {
+    const raw = localStorage.getItem(key)
+    if (!raw) return null
+    const cached = JSON.parse(raw) as { t?: number; data?: T }
+    const age = Date.now() - (cached.t ?? 0)
+    if (typeof cached.t !== 'number' || age < 0 || age > ttl || cached.data === undefined) return null
+    return cached.data
+  } catch {
+    return null
+  }
+}
+
+function writeCache<T>(key: string, data: T) {
+  try {
+    localStorage.setItem(key, JSON.stringify({ t: Date.now(), data }))
+  } catch {
+    return
+  }
+}
+
 export async function fetchHistory(city: City): Promise<MonthStats[]> {
+  const cacheKey = `sc:h:v1:${city.id}`
+  const cached = readCache<MonthStats[]>(cacheKey, HISTORY_CACHE_TTL)
+  if (cached) return cached
+
   const end = new Date(Date.now() - 6 * 86400000)
   const start = new Date(end)
   start.setMonth(start.getMonth() - 36)
@@ -56,7 +84,7 @@ export async function fetchHistory(city: City): Promise<MonthStats[]> {
     if (tmin <= 0) a.frost++
     a.rain += d.precipitation_sum[i] ?? 0
   })
-  return acc.map((a, month) => {
+  const stats = acc.map((a, month) => {
     const tMinMean = a.tmin / Math.max(1, a.n)
     const tMaxMean = a.tmax / Math.max(1, a.n)
     return {
@@ -68,21 +96,29 @@ export async function fetchHistory(city: City): Promise<MonthStats[]> {
       rainMm: (a.rain / Math.max(1, a.n)) * 30.4,
     }
   })
+  writeCache(cacheKey, stats)
+  return stats
 }
 
 export async function fetchForecast(city: City): Promise<ForecastDay[]> {
+  const cacheKey = `sc:f:v1:${city.id}`
+  const cached = readCache<ForecastDay[]>(cacheKey, FORECAST_CACHE_TTL)
+  if (cached) return cached
+
   const url =
     `https://api.open-meteo.com/v1/forecast?latitude=${city.lat}&longitude=${city.lon}` +
     `&daily=temperature_2m_max,temperature_2m_min,precipitation_sum&forecast_days=16&timezone=auto`
   const res = await fetch(url)
   if (!res.ok) throw new Error('No se pudo obtener el pronóstico')
   const d = (await res.json()).daily
-  return d.time.map((date: string, i: number) => ({
+  const forecast = d.time.map((date: string, i: number) => ({
     date,
     tMin: d.temperature_2m_min[i],
     tMax: d.temperature_2m_max[i],
     rain: d.precipitation_sum[i] ?? 0,
   }))
+  writeCache(cacheKey, forecast)
+  return forecast
 }
 
 function monthOk(crop: Crop, s: MonthStats) {
