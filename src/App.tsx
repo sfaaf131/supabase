@@ -308,6 +308,7 @@ export default function App() {
           {forecast ? (
             <section className="panel">
               <h2>Top 10 para sembrar desde hoy</h2>
+              <p className="muted">Puntaje: 60% clima histórico del mes y su ventana de cultivo + 40% pronóstico de 16 días. Empates se ordenan por cosecha más rápida.</p>
               {ranked.length ? (
                 <ol className="ranked-list">
                   {ranked.map((item, index) => (
