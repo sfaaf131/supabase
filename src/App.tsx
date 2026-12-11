@@ -160,6 +160,11 @@ export default function App() {
 
   const today = new Date()
   const currentMonth = today.getMonth()
+  const todayIso = [
+    today.getFullYear(),
+    String(today.getMonth() + 1).padStart(2, '0'),
+    String(today.getDate()).padStart(2, '0'),
+  ].join('-')
   const todayDate = today.toLocaleDateString('es-CL', {
     weekday: 'long',
     day: 'numeric',
@@ -335,17 +340,17 @@ export default function App() {
           <section className="panel">
             <h2>Pronóstico y alertas · próximos {forecast.length} días</h2>
             <div className="forecast-strip" aria-label={`Pronóstico diario de ${forecast.length} días`}>
-              {forecast.map((day, index) => {
+              {forecast.map((day) => {
                 const date = new Date(`${day.date}T12:00:00`)
                 const label = forecastLabel(day)
                 return (
                   <article
-                    className={`forecast-day ${label?.kind ?? ''} ${index === 0 ? 'today' : ''}`}
+                    className={`forecast-day ${label?.kind ?? ''} ${day.date === todayIso ? 'today' : ''}`}
                     key={day.date}
                   >
                     <div className="forecast-date">
                       <span>
-                        {index === 0
+                        {day.date === todayIso
                           ? 'Hoy'
                           : date.toLocaleDateString('es-CL', { weekday: 'short' }).replace(/\.$/, '')}
                       </span>
