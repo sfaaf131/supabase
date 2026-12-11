@@ -360,7 +360,7 @@ export default function App() {
                     <strong className="forecast-max">{day.tMax.toFixed(0)}°</strong>
                     <span className="forecast-min">{day.tMin.toFixed(0)}° mín.</span>
                     <span className={`forecast-rain ${day.rain >= 1 ? 'wet' : ''}`}>
-                      {Math.round(day.rain)} mm
+                      {day.rain > 0 && day.rain < 0.5 ? '<1' : Math.round(day.rain)} mm
                     </span>
                   </article>
                 )
