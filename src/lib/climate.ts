@@ -123,7 +123,7 @@ export async function fetchHistory(city: City): Promise<MonthStats[]> {
 }
 
 export async function fetchForecast(city: City): Promise<ForecastDay[]> {
-  const cacheKey = `sc:f:v1:${city.id}`
+  const cacheKey = `sc:f:v2:${city.id}`
   const cached = readCache<ForecastDay[]>(cacheKey, FORECAST_CACHE_TTL)
   if (cached) return cached
 
@@ -133,12 +133,15 @@ export async function fetchForecast(city: City): Promise<ForecastDay[]> {
   const res = await fetch(url)
   if (!res.ok) throw new Error('No se pudo obtener el pronóstico')
   const d = (await res.json()).daily
-  const forecast = d.time.map((date: string, i: number) => ({
-    date,
-    tMin: d.temperature_2m_min[i],
-    tMax: d.temperature_2m_max[i],
-    rain: d.precipitation_sum[i] ?? 0,
-  }))
+  // Open-Meteo returns null for days beyond some models' horizon; drop them instead of crashing.
+  const forecast: ForecastDay[] = d.time
+    .map((date: string, i: number) => ({
+      date,
+      tMin: d.temperature_2m_min[i],
+      tMax: d.temperature_2m_max[i],
+      rain: d.precipitation_sum[i] ?? 0,
+    }))
+    .filter((day: ForecastDay) => Number.isFinite(day.tMin) && Number.isFinite(day.tMax))
   writeCache(cacheKey, forecast)
   return forecast
 }
