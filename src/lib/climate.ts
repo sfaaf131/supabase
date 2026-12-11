@@ -92,13 +92,22 @@ function monthOk(crop: Crop, s: MonthStats) {
   return true
 }
 
-/** Score 0..1 for sowing `crop` in `month`: share of the growing window with suitable climate. */
+const clamp01 = (x: number) => Math.max(0, Math.min(1, x))
+
+export function monthFit(crop: Crop, s: MonthStats): number {
+  if (!monthOk(crop, s)) return 0
+  const comfort = clamp01((s.tMean - crop.t_min) / 4) * clamp01((crop.t_max + 3 - s.tMaxMean) / 4)
+  const frost = crop.frost_sensitive ? clamp01(1 - s.frostDays / 2) : clamp01(1 - s.frostDays / 12)
+  return comfort * frost
+}
+
+/** Score 0..1 for sowing `crop` in `month`: average climate fit over the growing window. */
 export function sowingScore(crop: Crop, stats: MonthStats[], month: number) {
   const span = Math.max(1, Math.ceil(crop.days_to_harvest / 30))
-  if (!monthOk(crop, stats[month])) return 0
-  let ok = 0
-  for (let k = 0; k < span; k++) if (monthOk(crop, stats[(month + k) % 12])) ok++
-  return ok / span
+  if (monthFit(crop, stats[month]) === 0) return 0
+  let fit = 0
+  for (let k = 0; k < span; k++) fit += monthFit(crop, stats[(month + k) % 12])
+  return fit / span
 }
 
 export type Recommendation = { crop: Crop; scores: number[]; bestMonths: number[]; nowScore: number; nextMonth: number | null }
@@ -123,13 +132,18 @@ export function recommend(crops: Crop[], stats: MonthStats[], currentMonth: numb
 
 export function forecastFit(crop: Crop, days: ForecastDay[]): number {
   if (!days.length) return 0
-  const suitable = days.filter(
-    (d) =>
-      (!crop.frost_sensitive || d.tMin > 1) &&
-      d.tMax <= crop.t_max + 5 &&
-      (d.tMin + d.tMax) / 2 >= crop.t_min - 2,
+  return (
+    days.reduce((fit, d) => {
+      const frost = !crop.frost_sensitive || d.tMin > 1 ? 1 : 0
+      const mean = (d.tMin + d.tMax) / 2
+      return (
+        fit +
+        frost *
+          clamp01((mean - (crop.t_min - 2)) / 4) *
+          clamp01((crop.t_max + 5 - d.tMax) / 4)
+      )
+    }, 0) / days.length
   )
-  return suitable.length / days.length
 }
 
 export type Ranked = { rec: Recommendation; forecastScore: number; combined: number; frostRisk: boolean }
@@ -145,7 +159,7 @@ export function topCrops(recs: Recommendation[], days: ForecastDay[], n = 10): R
         frostRisk: rec.crop.frost_sensitive && days.some((d) => d.tMin <= 1),
       }
     })
-    .sort((a, b) => b.combined - a.combined)
+    .sort((a, b) => b.combined - a.combined || a.rec.crop.days_to_harvest - b.rec.crop.days_to_harvest)
     .slice(0, n)
 }
 

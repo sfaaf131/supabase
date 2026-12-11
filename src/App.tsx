@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from './lib/supabase'
 import {
   MONTHS,
@@ -20,6 +20,12 @@ function normalizeText(value: string) {
   return value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
 }
 
+function formatHarvestDate(days: number) {
+  const date = new Date()
+  date.setDate(date.getDate() + days)
+  return date.toLocaleDateString('es-CL', { day: 'numeric', month: 'short' })
+}
+
 export default function App() {
   const [cities, setCities] = useState<City[]>([])
   const [crops, setCrops] = useState<Crop[]>([])
@@ -35,6 +41,10 @@ export default function App() {
   const [search, setSearch] = useState('')
   const [onlyIdeal, setOnlyIdeal] = useState(false)
   const [consultas, setConsultas] = useState(0)
+  const [copyMessage, setCopyMessage] = useState<string | null>(null)
+  const userInitiatedSelection = useRef(false)
+  const defaultSelectionInitialized = useRef(false)
+  const copyTimeout = useRef<number | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -76,6 +86,20 @@ export default function App() {
   const visibleCities = region ? cities.filter((c) => c.region === region) : cities
 
   useEffect(() => {
+    if (!cities.length || defaultSelectionInitialized.current) return
+    defaultSelectionInitialized.current = true
+    const requestedId = new URLSearchParams(window.location.search).get('ciudad')
+    const selected =
+      cities.find((c) => String(c.id) === requestedId) ?? cities.find((c) => c.name === 'Santiago')
+    if (!selected) return
+    setRegion(selected.region)
+    setCityId(selected.id)
+    window.history.replaceState(null, '', `?ciudad=${selected.id}`)
+  }, [cities])
+
+  useEffect(() => () => window.clearTimeout(copyTimeout.current ?? undefined), [])
+
+  useEffect(() => {
     let cancelled = false
     if (!city) {
       setLoading(false)
@@ -85,7 +109,10 @@ export default function App() {
     setError(null)
     setStats(null)
     setForecast(null)
-    supabase.from('consultas').insert({ city_id: city.id }).then(() => {})
+    if (userInitiatedSelection.current) {
+      supabase.from('consultas').insert({ city_id: city.id }).then(() => {})
+      userInitiatedSelection.current = false
+    }
     Promise.all([fetchHistory(city), fetchForecast(city)])
       .then(([h, f]) => {
         if (cancelled) return
@@ -115,6 +142,16 @@ export default function App() {
   const calendarRecs = recs.filter(
     (r) => (!onlyIdeal || r.nowScore >= 0.75) && normalizeText(r.crop.name).includes(normalizedSearch),
   )
+
+  function selectCity(id: number | null) {
+    userInitiatedSelection.current = id !== null && id !== cityId
+    if (id === cityId && id !== null) {
+      supabase.from('consultas').insert({ city_id: id }).then(() => {})
+    }
+    if (id !== null) window.history.replaceState(null, '', `?ciudad=${id}`)
+    else window.history.replaceState(null, '', window.location.pathname)
+    setCityId(id)
+  }
 
   function locateCity() {
     setLocationMessage(null)
@@ -157,7 +194,7 @@ export default function App() {
           return distance < bestDistance ? candidate : best
         })
         setRegion(nearest.region)
-        setCityId(nearest.id)
+        selectCity(nearest.id)
         setLocationMessage(`Ciudad más cercana: ${nearest.name}, ${nearest.region}.`)
         setLocating(false)
       },
@@ -170,6 +207,17 @@ export default function App() {
         setLocating(false)
       },
     )
+  }
+
+  async function copyLink() {
+    if (copyTimeout.current !== null) window.clearTimeout(copyTimeout.current)
+    try {
+      await navigator.clipboard.writeText(window.location.href)
+      setCopyMessage('¡Enlace copiado!')
+      copyTimeout.current = window.setTimeout(() => setCopyMessage(null), 2000)
+    } catch {
+      setCopyMessage('No se pudo copiar')
+    }
   }
 
   return (
@@ -193,7 +241,10 @@ export default function App() {
             onChange={(event) => {
               const value = event.target.value
               setRegion(value)
-              if (city && value && city.region !== value) setCityId(null)
+              if (value && (!city || city.region !== value)) {
+                const firstCity = cities.find((c) => c.region === value)
+                if (firstCity) selectCity(firstCity.id)
+              }
             }}
           >
             <option value="">Todas las regiones</option>
@@ -206,7 +257,7 @@ export default function App() {
         </label>
         <label className="picker">
           <span>Elige tu ciudad</span>
-          <select value={cityId ?? ''} onChange={(e) => setCityId(Number(e.target.value) || null)}>
+          <select value={cityId ?? ''} onChange={(e) => selectCity(Number(e.target.value) || null)}>
             <option value="">— Selecciona —</option>
             {visibleCities.map((c) => (
               <option key={c.id} value={c.id}>
@@ -218,11 +269,19 @@ export default function App() {
         <button className="location-button" type="button" onClick={locateCity} disabled={locating}>
           {locating ? 'Buscando…' : '📍 Usar mi ubicación'}
         </button>
+        <button className="copy-button" type="button" onClick={copyLink} disabled={!city}>
+          🔗 Copiar enlace
+        </button>
       </div>
       <p className="privacy-note">Tu ubicación se usa solo en este dispositivo para elegir la ciudad más cercana; no se envía ni se guarda.</p>
       {locationMessage && (
         <p className="location-message" role="status">
           {locationMessage}
+        </p>
+      )}
+      {copyMessage && (
+        <p className="copy-message" role="status">
+          {copyMessage}
         </p>
       )}
 
@@ -246,6 +305,7 @@ export default function App() {
                       <small>
                         histórico {Math.round(item.rec.nowScore * 100)}% · pronóstico{' '}
                         {Math.round(item.forecastScore * 100)}%
+                        {' · '}cosecha aprox. {formatHarvestDate(item.rec.crop.days_to_harvest)}
                         {item.rec.nowScore < 0.75 && item.rec.nextMonth !== null && (
                           <> · mejor desde {MONTHS[item.rec.nextMonth]}</>
                         )}
