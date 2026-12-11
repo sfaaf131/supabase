@@ -26,6 +26,13 @@ function formatHarvestDate(days: number) {
   return date.toLocaleDateString('es-CL', { day: 'numeric', month: 'short' })
 }
 
+function forecastIcon(day: ForecastDay) {
+  if (day.tMin <= 1) return '❄️'
+  if (day.rain >= 10) return '🌧️'
+  if (day.tMax >= 32) return '🔥'
+  return day.rain < 1 ? '☀️' : '🌦️'
+}
+
 export default function App() {
   const [cities, setCities] = useState<City[]>([])
   const [crops, setCrops] = useState<Crop[]>([])
@@ -137,6 +144,15 @@ export default function App() {
   )
   const alerts = useMemo(() => (forecast ? forecastAlerts(forecast) : []), [forecast])
   const ranked = useMemo(() => (forecast ? topCrops(recs, forecast) : []), [recs, forecast])
+  const forecastSummary = useMemo(() => {
+    if (!forecast?.length) return { frostDays: 0, rainMm: 0, minTemp: null, maxTemp: null }
+    return {
+      frostDays: forecast.filter((day) => day.tMin <= 1).length,
+      rainMm: forecast.reduce((total, day) => total + day.rain, 0),
+      minTemp: Math.min(...forecast.map((day) => day.tMin)),
+      maxTemp: Math.max(...forecast.map((day) => day.tMax)),
+    }
+  }, [forecast])
   const sowNow = recs.filter((r) => r.nowScore >= 0.75)
   const normalizedSearch = normalizeText(search.trim())
   const calendarRecs = recs.filter(
@@ -228,9 +244,21 @@ export default function App() {
           ¿Qué y cuándo sembrar en tu ciudad? Cruzamos 36 meses de clima real con el pronóstico de 16 días para
           recomendar la siembra de las verduras disponibles.
         </p>
-        <p className="stats">
-          {cities.length} ciudades · {crops.length} verduras · {consultas} consultas en vivo
-        </p>
+        <div className="hero-stats" aria-label="Datos en vivo">
+          <span className="stat-pill">
+            <strong>{cities.length}</strong> ciudades
+          </span>
+          <span className="stat-pill">
+            <strong>{crops.length}</strong> verduras
+          </span>
+          <span className="stat-pill">
+            <strong>{consultas}</strong> consultas{' '}
+            <span className="live-label">
+              <span className="live-dot" />
+              en vivo
+            </span>
+          </span>
+        </div>
       </header>
 
       <div className="controls">
@@ -290,28 +318,74 @@ export default function App() {
 
       {city && stats && forecast && (
         <>
+          <section className="summary-grid" aria-label="Resumen">
+            <article className="summary-card">
+              <span className="summary-icon" aria-hidden="true">
+                🗓️
+              </span>
+              <strong className="summary-value">{MONTHS[currentMonth]}</strong>
+              <span className="summary-label">Mes actual</span>
+            </article>
+            <article className="summary-card">
+              <span className="summary-icon" aria-hidden="true">
+                ❄️
+              </span>
+              <strong className="summary-value">{forecastSummary.frostDays}</strong>
+              <span className="summary-label">Heladas próximas 16 días</span>
+            </article>
+            <article className="summary-card">
+              <span className="summary-icon" aria-hidden="true">
+                🌧️
+              </span>
+              <strong className="summary-value">{forecastSummary.rainMm.toFixed(0)} mm</strong>
+              <span className="summary-label">Lluvia 16 días</span>
+            </article>
+            <article className="summary-card">
+              <span className="summary-icon" aria-hidden="true">
+                🌡️
+              </span>
+              <strong className="summary-value">
+                {forecastSummary.minTemp?.toFixed(0) ?? '—'}° / {forecastSummary.maxTemp?.toFixed(0) ?? '—'}°
+              </strong>
+              <span className="summary-label">Mín / Máx pronosticada</span>
+            </article>
+          </section>
+
           <section className="panel">
-            <h2>Top 10 para sembrar ahora en {city.name}</h2>
+            <h2>🏆 Top 10 para sembrar ahora en {city.name}</h2>
             {ranked.length ? (
               <ol className="ranked-list">
                 {ranked.map((item, index) => (
-                  <li key={item.rec.crop.id}>
-                    <span className="rank">{index + 1}</span>
-                    <div className="ranked-copy">
-                      <strong>
+                  <li key={item.rec.crop.id} className="ranked-card">
+                    <div className="ranked-header">
+                      <span className="rank">{index + 1}</span>
+                      <strong className="ranked-name">
                         {item.rec.crop.emoji} {item.rec.crop.name}
                       </strong>
                       <span className="combined-score">{Math.round(item.combined * 100)}%</span>
-                      <small>
-                        histórico {Math.round(item.rec.nowScore * 100)}% · pronóstico{' '}
-                        {Math.round(item.forecastScore * 100)}%
-                        {' · '}cosecha aprox. {formatHarvestDate(item.rec.crop.days_to_harvest)}
-                        {item.rec.nowScore < 0.75 && item.rec.nextMonth !== null && (
-                          <> · mejor desde {MONTHS[item.rec.nextMonth]}</>
-                        )}
-                      </small>
-                      {item.frostRisk && <span className="frost-badge">⚠️ riesgo de helada próximos días</span>}
                     </div>
+                    <div
+                      className="score-track"
+                      role="progressbar"
+                      aria-label={`Puntaje de ${item.rec.crop.name}`}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={Math.round(item.combined * 100)}
+                    >
+                      <span
+                        className={`score-fill ${item.combined < 0.75 ? 'amber' : ''}`}
+                        style={{ width: `${Math.round(item.combined * 100)}%` }}
+                      />
+                    </div>
+                    <small className="ranked-details">
+                      histórico {Math.round(item.rec.nowScore * 100)}% · pronóstico{' '}
+                      {Math.round(item.forecastScore * 100)}% · cosecha aprox.{' '}
+                      {formatHarvestDate(item.rec.crop.days_to_harvest)}
+                      {item.rec.nowScore < 0.75 && item.rec.nextMonth !== null && (
+                        <> · mejor desde {MONTHS[item.rec.nextMonth]}</>
+                      )}
+                    </small>
+                    {item.frostRisk && <span className="frost-badge">⚠️ riesgo de helada próximos días</span>}
                   </li>
                 ))}
               </ol>
@@ -321,7 +395,7 @@ export default function App() {
           </section>
 
           <section className="panel">
-            <h2>Siembra ahora en {city.name} ({MONTHS[currentMonth]})</h2>
+            <h2>🌱 Siembra ahora en {city.name} ({MONTHS[currentMonth]})</h2>
             {sowNow.length ? (
               <div className="chips">
                 {sowNow.map((r) => (
@@ -336,7 +410,25 @@ export default function App() {
           </section>
 
           <section className="panel">
-            <h2>Alertas próximos 16 días</h2>
+            <h2>🌦️ Pronóstico y alertas próximos 16 días</h2>
+            <div className="forecast-strip" aria-label="Pronóstico diario de 16 días">
+              {forecast.map((day) => {
+                const date = new Date(`${day.date}T12:00:00`)
+                return (
+                  <article className="forecast-day" key={day.date}>
+                    <div className="forecast-date">
+                      <span>{date.toLocaleDateString('es-CL', { weekday: 'short' }).replace(/\.$/, '')}</span>
+                      <strong>{date.getDate()}</strong>
+                    </div>
+                    <span className="forecast-icon" aria-hidden="true">
+                      {forecastIcon(day)}
+                    </span>
+                    <strong className="forecast-max">{day.tMax.toFixed(0)}°</strong>
+                    <span className="forecast-min">{day.tMin.toFixed(0)}°</span>
+                  </article>
+                )
+              })}
+            </div>
             {alerts.length ? (
               <ul className="alerts">
                 {alerts.map((a, i) => (
@@ -351,7 +443,7 @@ export default function App() {
           </section>
 
           <section className="panel">
-            <h2>Calendario de siembra</h2>
+            <h2>🗓️ Calendario de siembra</h2>
             <div className="calendar-controls">
               <label className="search-control">
                 <span>Buscar verdura</span>
@@ -410,7 +502,7 @@ export default function App() {
           </section>
 
           <section className="panel">
-            <h2>Clima promedio (últimos 36 meses)</h2>
+            <h2>📊 Clima promedio (últimos 36 meses)</h2>
             <div className="table-wrap">
               <table className="clim">
                 <thead>
