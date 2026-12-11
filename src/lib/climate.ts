@@ -156,7 +156,14 @@ export function monthFit(crop: Crop, s: MonthStats): number {
   if (!monthOk(crop, s)) return 0
   const comfort = clamp01((s.tMean - crop.t_min) / 4) * clamp01((crop.t_max + 3 - s.tMaxMean) / 4)
   const frost = crop.frost_sensitive ? clamp01(1 - s.frostDays / 2) : clamp01(1 - s.frostDays / 12)
-  return comfort * frost
+  return comfort * frost * optimumCloseness(crop, s.tMean)
+}
+
+// 1 at the midpoint of the crop's range, 0.7 at its edges: separates "viable" from "ideal".
+function optimumCloseness(crop: Crop, t: number) {
+  const half = Math.max(1, (crop.t_max - crop.t_min) / 2)
+  const mid = (crop.t_max + crop.t_min) / 2
+  return 0.7 + 0.3 * clamp01(1 - Math.abs(t - mid) / half)
 }
 
 /** Score 0..1 for sowing `crop` in `month`: average climate fit over the growing window. */

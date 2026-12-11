@@ -15,10 +15,10 @@ for (const city of cities) {
     `&start_date=${iso(start)}&end_date=${iso(end)}` +
     `&daily=temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=auto`
   let json
-  for (let attempt = 0; attempt < 3 && !json; attempt++) {
+  for (let attempt = 0; attempt < 6 && !json; attempt++) {
     const res = await fetch(url, { signal: AbortSignal.timeout(20000) }).catch(() => null)
     if (res?.ok) json = await res.json()
-    else await new Promise((r) => setTimeout(r, 2000))
+    else await new Promise((r) => setTimeout(r, 15000))
   }
   if (!json) throw new Error(`archive failed for city ${city.id}`)
   const d = json.daily
