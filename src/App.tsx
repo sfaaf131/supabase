@@ -14,6 +14,20 @@ import {
 } from './lib/climate'
 import './App.css'
 
+const MONTHS_LONG = [
+  'Enero',
+  'Febrero',
+  'Marzo',
+  'Abril',
+  'Mayo',
+  'Junio',
+  'Julio',
+  'Agosto',
+  'Septiembre',
+  'Octubre',
+  'Noviembre',
+  'Diciembre',
+]
 const ALERT_LABEL = { helada: 'Helada', lluvia: 'Lluvia', calor: 'Calor' } as const
 
 function normalizeText(value: string) {
@@ -60,6 +74,7 @@ export default function App() {
   const [dataError, setDataError] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [onlyIdeal, setOnlyIdeal] = useState(false)
+  const [openCropId, setOpenCropId] = useState<number | null>(null)
   const defaultSelectionInitialized = useRef(false)
 
   useEffect(() => {
@@ -162,13 +177,20 @@ export default function App() {
       maxTemp: Math.max(...forecast.map((day) => day.tMax)),
     }
   }, [forecast])
-  const sowNow = recs.filter((r) => r.nowScore >= 0.75)
+  const upcomingWindows = futureMonths
+    .slice(1, 4)
+    .map((month) => ({
+      month,
+      crops: recs.filter((rec) => rec.nowScore < 0.75 && rec.nextMonth === month),
+    }))
+    .filter((window) => window.crops.length > 0)
   const normalizedSearch = normalizeText(search.trim())
   const calendarRecs = recs.filter(
     (r) => (!onlyIdeal || r.nowScore >= 0.75) && normalizeText(r.crop.name).includes(normalizedSearch),
   )
 
   function selectCity(id: number | null) {
+    setOpenCropId(null)
     if (id !== null) window.history.replaceState(null, '', `?ciudad=${id}`)
     else window.history.replaceState(null, '', window.location.pathname)
     setCityId(id)
@@ -246,11 +268,11 @@ export default function App() {
             </article>
             <article className="summary-card">
               <strong className="summary-value">{forecastSummary.frostDays}</strong>
-              <span className="summary-label">Heladas próximas 16 días</span>
+              <span className="summary-label">Heladas próximas {forecast.length} días</span>
             </article>
             <article className="summary-card">
               <strong className="summary-value">{forecastSummary.rainMm.toFixed(0)} mm</strong>
-              <span className="summary-label">Lluvia 16 días</span>
+              <span className="summary-label">Lluvia {forecast.length} días</span>
             </article>
             <article className="summary-card">
               <strong className="summary-value">
@@ -261,8 +283,8 @@ export default function App() {
           </section>
 
           <section className="panel">
-            <h2>Pronóstico y alertas · próximos 16 días</h2>
-            <div className="forecast-strip" aria-label="Pronóstico diario de 16 días">
+            <h2>Pronóstico y alertas · próximos {forecast.length} días</h2>
+            <div className="forecast-strip" aria-label={`Pronóstico diario de ${forecast.length} días`}>
               {forecast.map((day) => {
                 const date = new Date(`${day.date}T12:00:00`)
                 const label = forecastLabel(day)
@@ -308,35 +330,76 @@ export default function App() {
           {forecast ? (
             <section className="panel">
               <h2>Top 10 para sembrar desde hoy</h2>
-              <p className="muted">Puntaje: 60% clima histórico del mes y su ventana de cultivo + 40% pronóstico de 16 días. Empates se ordenan por cosecha más rápida.</p>
+              <p className="muted">
+                Puntaje: 60% clima histórico del mes y su ventana de cultivo + 40% pronóstico de {forecast.length} días.
+                Empates se ordenan por cosecha más rápida.
+              </p>
               {ranked.length ? (
                 <ol className="ranked-list">
-                  {ranked.map((item, index) => (
-                    <li key={item.rec.crop.id} className="ranked-row">
-                      <span className="rank">{index + 1}</span>
-                      <div className="ranked-info">
-                        <strong>{item.rec.crop.name}</strong>
-                        <small>cosecha aprox. {formatHarvestDate(item.rec.crop.days_to_harvest)}</small>
-                      </div>
-                      <div className="ranked-score">
-                        <strong>{Math.round(item.combined * 100)}%</strong>
-                        <div
-                          className="score-track"
-                          role="progressbar"
-                          aria-label={`Puntaje de ${item.rec.crop.name}`}
-                          aria-valuemin={0}
-                          aria-valuemax={100}
-                          aria-valuenow={Math.round(item.combined * 100)}
+                  {ranked.map((item, index) => {
+                    const crop = item.rec.crop
+                    const open = openCropId === crop.id
+                    const detailId = `crop-detail-${crop.id}`
+                    const sowingMonths = futureMonths
+                      .filter((month) => item.rec.scores[month] >= 0.75)
+                      .map((month) => MONTHS[month])
+                      .join(', ')
+                    return (
+                      <li key={crop.id} className="ranked-row">
+                        <button
+                          type="button"
+                          className="ranked-toggle"
+                          aria-expanded={open}
+                          aria-controls={detailId}
+                          onClick={() => setOpenCropId(open ? null : crop.id)}
                         >
-                          <span
-                            className={`score-fill ${item.combined < 0.75 ? 'amber' : ''}`}
-                            style={{ width: `${Math.round(item.combined * 100)}%` }}
-                          />
+                          <span className="rank">{index + 1}</span>
+                          <span className="ranked-info">
+                            <strong>{crop.name}</strong>
+                            <small>cosecha aprox. {formatHarvestDate(crop.days_to_harvest)}</small>
+                          </span>
+                          <span className="ranked-score">
+                            <strong>{Math.round(item.combined * 100)}%</strong>
+                            <span
+                              className="score-track"
+                              role="progressbar"
+                              aria-label={`Puntaje de ${crop.name}`}
+                              aria-valuemin={0}
+                              aria-valuemax={100}
+                              aria-valuenow={Math.round(item.combined * 100)}
+                            >
+                              <span
+                                className={`score-fill ${item.combined < 0.75 ? 'amber' : ''}`}
+                                style={{ width: `${Math.round(item.combined * 100)}%` }}
+                              />
+                            </span>
+                          </span>
+                        </button>
+                        {item.frostRisk && <span className="frost-badge">Riesgo de helada</span>}
+                        <div id={detailId} className="ranked-detail" hidden={!open}>
+                          <dl>
+                            <dt>Rango de temperatura</dt>
+                            <dd>{crop.t_min}–{crop.t_max} °C</dd>
+                            <dt>Heladas</dt>
+                            <dd>
+                              {crop.frost_sensitive
+                                ? 'Sensible: evita mínimas bajo 1 °C'
+                                : 'Tolera heladas suaves'}
+                            </dd>
+                            <dt>Ciclo</dt>
+                            <dd>{crop.days_to_harvest} días hasta cosecha</dd>
+                            <dt>Mejores meses para sembrar</dt>
+                            <dd>{sowingMonths || 'Ninguno en los próximos 12 meses'}</dd>
+                            <dt>Detalle del puntaje</dt>
+                            <dd>
+                              Clima histórico {Math.round(item.rec.nowScore * 100)}% · Pronóstico{' '}
+                              {Math.round(item.forecastScore * 100)}%
+                            </dd>
+                          </dl>
                         </div>
-                      </div>
-                      {item.frostRisk && <span className="frost-badge">Riesgo de helada</span>}
-                    </li>
-                  ))}
+                      </li>
+                    )
+                  })}
                 </ol>
               ) : (
                 <p className="muted">No hay recomendaciones disponibles.</p>
@@ -352,17 +415,27 @@ export default function App() {
           )}
 
           <section className="panel">
-            <h2>Siembra recomendada este mes</h2>
-            {sowNow.length ? (
-              <div className="chips">
-                {sowNow.map((recommendation) => (
-                  <span key={recommendation.crop.id} className="chip good">
-                    {recommendation.crop.name}
-                  </span>
+            <h2>Próximas ventanas de siembra</h2>
+            <p className="panel-subtitle">
+              Verduras que aún no conviene sembrar, pero entran en temporada pronto.
+            </p>
+            {upcomingWindows.length ? (
+              <div className="sowing-windows">
+                {upcomingWindows.map(({ month, crops: windowCrops }) => (
+                  <div className="sowing-window" key={month}>
+                    <h3>{MONTHS_LONG[month]}</h3>
+                    <div className="chips">
+                      {windowCrops.map((recommendation) => (
+                        <span key={recommendation.crop.id} className="chip soon">
+                          {recommendation.crop.name}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
                 ))}
               </div>
             ) : (
-              <p className="muted">No hay cultivos ideales este mes. Revisa el calendario de los próximos 12 meses.</p>
+              <p className="muted">No se abren nuevas ventanas en los próximos 3 meses.</p>
             )}
           </section>
 
@@ -383,6 +456,9 @@ export default function App() {
                 <span>Solo ideales este mes</span>
               </label>
             </div>
+            <p className="muted calendar-count">
+              Mostrando {calendarRecs.length} de {recs.length} verduras
+            </p>
             {calendarRecs.length ? (
               <div className="table-wrap">
                 <table className="cal">
@@ -402,12 +478,15 @@ export default function App() {
                         <td className="crop">{recommendation.crop.name}</td>
                         {futureMonths.map((month) => {
                           const score = recommendation.scores[month]
+                          const label = score >= 0.75 ? 'ideal' : score >= 0.4 ? 'posible' : 'no recomendado'
                           return (
                             <td
                               key={month}
                               className={`cell ${score >= 0.75 ? 'good' : score >= 0.4 ? 'mid' : 'bad'} ${month === currentMonth ? 'now' : ''}`}
                               title={`${Math.round(score * 100)}% del ciclo con clima apto`}
-                            />
+                            >
+                              <span className="sr-only">{`${MONTHS[month]}: ${label}`}</span>
+                            </td>
                           )
                         })}
                       </tr>
@@ -473,7 +552,53 @@ export default function App() {
         </>
       )}
 
-      <footer className="foot">Datos: Open-Meteo · Supabase</footer>
+      <section className="panel">
+        <h2>Cómo funciona</h2>
+        <ol className="steps">
+          <li className="step">
+            <span className="rank">1</span>
+            <div>
+              <strong>Clima real</strong>
+              <p>Promedios de los últimos 3 años por ciudad (Open-Meteo), guardados en Supabase.</p>
+            </div>
+          </li>
+          <li className="step">
+            <span className="rank">2</span>
+            <div>
+              <strong>Pronóstico</strong>
+              <p>Los próximos días de temperatura y lluvia para detectar heladas, lluvias y calor.</p>
+            </div>
+          </li>
+          <li className="step">
+            <span className="rank">3</span>
+            <div>
+              <strong>Recomendación</strong>
+              <p>
+                Cada verdura se compara con su rango de temperatura y su sensibilidad a heladas durante todo su ciclo.
+              </p>
+            </div>
+          </li>
+        </ol>
+        <p className="privacy">
+          Privacidad: no pedimos tu ubicación, no usamos cookies ni guardamos tus consultas. Solo se guarda en tu
+          navegador una copia temporal del clima para cargar más rápido.
+        </p>
+      </section>
+
+      <footer className="foot">
+        Datos:{' '}
+        <a href="https://open-meteo.com" target="_blank" rel="noopener noreferrer">
+          Open-Meteo
+        </a>{' '}
+        ·{' '}
+        <a href="https://supabase.com" target="_blank" rel="noopener noreferrer">
+          Supabase
+        </a>{' '}
+        ·{' '}
+        <a href="https://github.com/sfaaf131/supabase" target="_blank" rel="noopener noreferrer">
+          Código abierto
+        </a>
+      </footer>
     </main>
   )
 }
