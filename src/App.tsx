@@ -158,7 +158,18 @@ export default function App() {
     }
   }, [city])
 
-  const currentMonth = new Date().getMonth()
+  const today = new Date()
+  const currentMonth = today.getMonth()
+  const todayIso = [
+    today.getFullYear(),
+    String(today.getMonth() + 1).padStart(2, '0'),
+    String(today.getDate()).padStart(2, '0'),
+  ].join('-')
+  const todayDate = today.toLocaleDateString('es-CL', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+  })
   const futureMonths = useMemo(
     () => Array.from({ length: 12 }, (_, offset) => (currentMonth + offset) % 12),
     [currentMonth],
@@ -178,6 +189,30 @@ export default function App() {
       maxTemp: Math.max(...forecast.map((day) => day.tMax)),
     }
   }, [forecast])
+  const rainDays = alerts.filter((alert) => alert.kind === 'lluvia').length
+  const heatDays = alerts.filter((alert) => alert.kind === 'calor').length
+  const todayStatus =
+    forecastSummary.frostDays > 0
+      ? {
+          kind: 'helada',
+          text: `${forecastSummary.frostDays} ${
+            forecastSummary.frostDays === 1 ? 'día' : 'días'
+          } con helada en el pronóstico: protege los cultivos sensibles.`,
+        }
+      : rainDays > 0
+        ? {
+            kind: 'lluvia',
+            text: `${rainDays} ${rainDays === 1 ? 'día' : 'días'} con lluvia fuerte en el pronóstico.`,
+          }
+        : heatDays > 0
+          ? {
+              kind: 'calor',
+              text: `${heatDays} ${heatDays === 1 ? 'día' : 'días'} con calor sobre 32 °C: riega temprano.`,
+            }
+          : {
+              kind: 'ok',
+              text: `Sin heladas, lluvias fuertes ni calor extremo en los próximos ${forecast?.length ?? 0} días.`,
+            }
   const upcomingWindows = futureMonths
     .slice(1, 4)
     .map((month) => ({
@@ -255,6 +290,29 @@ export default function App() {
       {historyError && <p className="error">{historyError}</p>}
       {forecastError && <p className="error">{forecastError}</p>}
 
+      {city && forecast && (
+        <section className="panel today" aria-label="Resumen de hoy">
+          <p className="today-date">{todayDate}</p>
+          <h2 className="today-city">
+            {city.name} <span>{city.region}</span>
+          </h2>
+          {ranked.length ? (
+            <p className="today-best">
+              Mejores para sembrar hoy:{' '}
+              {ranked.slice(0, 3).map((item, index, topThree) => (
+                <span key={item.rec.crop.id}>
+                  {index > 0 ? (index === topThree.length - 1 ? ' y ' : ', ') : null}
+                  <strong>{item.rec.crop.name}</strong>
+                </span>
+              ))}
+            </p>
+          ) : (
+            <div className="skeleton today-skeleton" />
+          )}
+          <p className={`today-status ${todayStatus.kind}`}>{todayStatus.text}</p>
+        </section>
+      )}
+
       {city && forecastLoading && (
         <section className="panel forecast-placeholder" role="status" aria-label="Cargando pronóstico">
           <div className="skeleton forecast-skeleton" />
@@ -263,10 +321,6 @@ export default function App() {
       {city && forecast && (
         <>
           <section className="summary-grid" aria-label="Resumen">
-            <article className="summary-card">
-              <strong className="summary-value">{MONTHS[currentMonth]}</strong>
-              <span className="summary-label">Mes actual</span>
-            </article>
             <article className="summary-card">
               <strong className="summary-value">{forecastSummary.frostDays}</strong>
               <span className="summary-label">Heladas próximas {forecast.length} días</span>
@@ -290,14 +344,24 @@ export default function App() {
                 const date = new Date(`${day.date}T12:00:00`)
                 const label = forecastLabel(day)
                 return (
-                  <article className="forecast-day" key={day.date}>
+                  <article
+                    className={`forecast-day ${label?.kind ?? ''} ${day.date === todayIso ? 'today' : ''}`}
+                    key={day.date}
+                  >
                     <div className="forecast-date">
-                      <span>{date.toLocaleDateString('es-CL', { weekday: 'short' }).replace(/\.$/, '')}</span>
+                      <span>
+                        {day.date === todayIso
+                          ? 'Hoy'
+                          : date.toLocaleDateString('es-CL', { weekday: 'short' }).replace(/\.$/, '')}
+                      </span>
                       <strong>{date.getDate()}</strong>
                     </div>
                     {label && <span className={`forecast-badge ${label.kind}`}>{label.label}</span>}
                     <strong className="forecast-max">{day.tMax.toFixed(0)}°</strong>
                     <span className="forecast-min">{day.tMin.toFixed(0)}° mín.</span>
+                    <span className={`forecast-rain ${day.rain >= 1 ? 'wet' : ''}`}>
+                      {day.rain > 0 && day.rain < 0.5 ? '<1' : Math.round(day.rain)} mm
+                    </span>
                   </article>
                 )
               })}
@@ -358,6 +422,19 @@ export default function App() {
                           <span className="ranked-info">
                             <strong>{crop.name}</strong>
                             <small>cosecha aprox. {formatHarvestDate(crop.days_to_harvest)}</small>
+                            {(crop.days_to_harvest <= 60 ||
+                              !crop.frost_sensitive ||
+                              item.rec.bestMonths.length >= 6) && (
+                              <span className="crop-tags">
+                                {crop.days_to_harvest <= 60 && (
+                                  <span className="crop-tag">Cosecha rápida</span>
+                                )}
+                                {!crop.frost_sensitive && <span className="crop-tag">Tolera heladas</span>}
+                                {item.rec.bestMonths.length >= 6 && (
+                                  <span className="crop-tag">Ventana amplia</span>
+                                )}
+                              </span>
+                            )}
                           </span>
                           <span className="ranked-score">
                             <strong>{Math.round(item.combined * 100)}%</strong>
