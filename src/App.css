@@ -70,6 +70,17 @@ body { margin: 0; color: var(--text); }
 }
 .summary-value { overflow-wrap: anywhere; color: var(--text); font-size: clamp(1.25rem, 5vw, 1.7rem); }
 .summary-label { color: var(--muted); font-size: 0.85rem; }
+.panel.today { background: linear-gradient(145deg, #101a14, #111412 75%); }
+.today-date { margin: 0 0 8px; color: var(--muted); font-size: 0.9rem; text-transform: capitalize; }
+.today-city { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin: 0; font-size: clamp(1.4rem, 4vw, 1.9rem); }
+.today-city span { color: var(--muted); font-size: 0.9rem; font-weight: 500; }
+.today-best { margin: 12px 0 0; }
+.today-status { margin: 16px 0 0; padding: 8px 12px; border-left: 3px solid var(--accent); border-radius: 6px; background: #101412; }
+.today-status.helada { border-left-color: #9bc8f3; }
+.today-status.lluvia { border-left-color: #73cbb8; }
+.today-status.calor { border-left-color: #e5a16d; }
+.today-status.ok { border-left-color: var(--accent); }
+.today-skeleton { width: min(360px, 100%); height: 24px; margin-top: 12px; border-radius: 6px; }
 .panel { min-width: 0; margin: 24px 0; padding: 24px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); }
 .panel h2 { margin: 0 0 16px; font-size: 1.15rem; line-height: 1.4; overflow-wrap: anywhere; }
 .panel-subtitle { margin: -8px 0 16px; color: var(--muted); font-size: 0.9rem; }
@@ -122,6 +133,8 @@ body { margin: 0; color: var(--text); }
 .ranked-info { display: flex; min-width: 0; flex-direction: column; gap: 4px; }
 .ranked-info strong { overflow-wrap: anywhere; }
 .ranked-info small { color: var(--muted); font-size: 0.8rem; }
+.crop-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.crop-tag { padding: 2px 8px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); font-size: 0.7rem; }
 .ranked-score { display: grid; min-width: 0; gap: 6px; }
 .ranked-score strong { color: var(--accent); font-size: 0.9rem; }
 .score-track { height: 6px; overflow: hidden; border-radius: 999px; background: #28312c; }
@@ -143,7 +156,7 @@ body { margin: 0; color: var(--text); }
 .forecast-day {
   display: flex;
   flex: 0 0 88px;
-  min-height: 132px;
+  min-height: 156px;
   flex-direction: column;
   align-items: center;
   gap: 8px;
@@ -154,6 +167,11 @@ body { margin: 0; color: var(--text); }
   scroll-snap-align: start;
   text-align: center;
 }
+.forecast-day.helada, .forecast-day.lluvia, .forecast-day.calor { border-top-width: 3px; }
+.forecast-day.helada { border-top-color: #9bc8f3; }
+.forecast-day.lluvia { border-top-color: #73cbb8; }
+.forecast-day.calor { border-top-color: #e5a16d; }
+.forecast-day.today { border-color: var(--accent); }
 .forecast-date { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .forecast-date span { color: var(--muted); font-size: 0.75rem; text-transform: capitalize; }
 .forecast-date strong { color: var(--text); font-size: 0.85rem; }
@@ -163,6 +181,8 @@ body { margin: 0; color: var(--text); }
 .forecast-badge.calor { color: #e5a16d; }
 .forecast-max { margin-top: auto; font-size: 1.15rem; }
 .forecast-min { color: var(--muted); font-size: 0.8rem; }
+.forecast-rain { color: var(--muted); font-size: 0.75rem; }
+.forecast-rain.wet { color: #73cbb8; }
 .calendar-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px; margin-bottom: 16px; }
 .search-control { display: flex; flex: 1 1 220px; min-width: 0; flex-direction: column; gap: 8px; font-weight: 600; }
 .checkbox-control { display: flex; min-height: 44px; align-items: center; gap: 8px; cursor: pointer; }
@@ -225,8 +245,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
   .hero { padding: 24px 16px; }
   .controls { align-items: stretch; }
   .picker { flex-basis: 100%; }
-  .summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .summary-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
   .summary-card { min-height: 92px; padding: 12px; }
+  .summary-value { font-size: 1.1rem; }
   .panel { padding: 16px; }
   .ranked-row { gap: 8px; padding: 10px; }
   .ranked-toggle { grid-template-columns: 28px minmax(0, 1fr) 60px 12px; gap: 8px; }
