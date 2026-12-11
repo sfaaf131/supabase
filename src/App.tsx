@@ -12,6 +12,7 @@ import {
   type ForecastDay,
   type MonthStats,
 } from './lib/climate'
+import { ClimateChart } from './ClimateChart'
 import './App.css'
 
 const MONTHS_LONG = [
@@ -508,7 +509,10 @@ export default function App() {
           <section className="panel">
             <h2>Clima esperado próximos 12 meses</h2>
             <p className="panel-subtitle">Promedio mensual de los últimos 3 años</p>
-            <div className="table-wrap">
+            <ClimateChart stats={stats} months={futureMonths} currentMonth={currentMonth} />
+            <details className="data-details">
+              <summary>Ver datos en tabla</summary>
+              <div className="table-wrap">
               <table className="clim">
                 <thead>
                   <tr>
@@ -547,7 +551,8 @@ export default function App() {
                   </tr>
                 </tbody>
               </table>
-            </div>
+              </div>
+            </details>
           </section>
         </>
       )}
