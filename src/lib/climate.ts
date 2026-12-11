@@ -1,3 +1,5 @@
+import { supabase } from './supabase'
+
 export type City = { id: number; name: string; region: string; lat: number; lon: number }
 export type Crop = {
   id: number
@@ -51,9 +53,29 @@ function writeCache<T>(key: string, data: T) {
 }
 
 export async function fetchHistory(city: City): Promise<MonthStats[]> {
-  const cacheKey = `sc:h:v1:${city.id}`
+  const cacheKey = `sc:h:v2:${city.id}`
   const cached = readCache<MonthStats[]>(cacheKey, HISTORY_CACHE_TTL)
   if (cached) return cached
+
+  try {
+    const { data, error } = await supabase
+      .from('climate_monthly')
+      .select('month,t_min_mean,t_max_mean,t_mean,frost_days,rain_mm')
+      .eq('city_id', city.id)
+      .order('month')
+    if (!error && data?.length === 12) {
+      const stats = data.map((row) => ({
+        month: row.month,
+        tMinMean: row.t_min_mean,
+        tMaxMean: row.t_max_mean,
+        tMean: row.t_mean,
+        frostDays: row.frost_days,
+        rainMm: row.rain_mm,
+      }))
+      writeCache(cacheKey, stats)
+      return stats
+    }
+  } catch {}
 
   const end = new Date(Date.now() - 6 * 86400000)
   const start = new Date(end)

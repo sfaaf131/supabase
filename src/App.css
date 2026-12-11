@@ -134,7 +134,10 @@ body { margin: 0; color: var(--text); }
 .checkbox-control input { width: 18px; height: 18px; accent-color: var(--accent); }
 .table-wrap { max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
 table { width: 100%; border-collapse: separate; border-spacing: 4px; font-size: 0.85rem; }
-.cal, .clim { min-width: max-content; }
+.cal { width: 100%; min-width: 760px; table-layout: fixed; }
+.cal th:first-child, .cal td.crop { width: 140px; }
+.cal td.crop { white-space: normal; overflow-wrap: anywhere; }
+.clim { min-width: max-content; }
 th { color: var(--muted); font-weight: 600; }
 th.now { color: var(--accent); }
 td.crop { padding-right: 8px; text-align: left; white-space: nowrap; }
@@ -174,7 +177,9 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
   .ranked-row { grid-template-columns: 28px minmax(0, 1fr) 64px; gap: 8px; padding: 10px; }
   .ranked-score { grid-column: 3; grid-row: 1 / span 2; align-self: center; }
   .frost-badge { grid-column: 2 / 4; }
-  .cal, .clim { min-width: 720px; }
+  .cal { min-width: 720px; }
+  .cal th:first-child, .cal td.crop { width: 110px; }
+  .clim { min-width: 720px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation: none !important; transition: none !important; }

@@ -427,7 +427,7 @@ export default function App() {
 
           <section className="panel">
             <h2>Clima esperado próximos 12 meses</h2>
-            <p className="panel-subtitle">Promedio de los últimos 3 años por mes</p>
+            <p className="panel-subtitle">Promedio mensual de los últimos 3 años</p>
             <div className="table-wrap">
               <table className="clim">
                 <thead>
