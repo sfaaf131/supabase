@@ -71,9 +71,10 @@ body { margin: 0; color: var(--text); }
 .summary-value { overflow-wrap: anywhere; color: var(--text); font-size: clamp(1.25rem, 5vw, 1.7rem); }
 .summary-label { color: var(--muted); font-size: 0.85rem; }
 .panel.today { background: linear-gradient(145deg, #101a14, #111412 75%); }
-.today-date { margin: 0 0 8px; color: var(--muted); font-size: 0.9rem; text-transform: capitalize; }
-.today-city { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin: 0; font-size: clamp(1.4rem, 4vw, 1.9rem); }
-.today-city span { color: var(--muted); font-size: 0.9rem; font-weight: 500; }
+.today-date { margin: 0 0 8px; color: var(--muted); font-size: 0.9rem; }
+.today-date::first-letter { text-transform: uppercase; }
+.panel .today-city { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin: 0; font-size: clamp(1.4rem, 4vw, 1.9rem); }
+.panel .today-city span { color: var(--muted); font-size: 0.9rem; font-weight: 500; }
 .today-best { margin: 12px 0 0; }
 .today-status { margin: 16px 0 0; padding: 8px 12px; border-left: 3px solid var(--accent); border-radius: 6px; background: #101412; }
 .today-status.helada { border-left-color: #9bc8f3; }
