@@ -534,6 +534,14 @@ export default function App() {
                     ))}
                   </tr>
                   <tr>
+                    <td>Mín / máx</td>
+                    {futureMonths.map((month) => (
+                      <td key={month} className={month === currentMonth ? 'now' : ''}>
+                        {stats[month].tMinMean.toFixed(0)}° / {stats[month].tMaxMean.toFixed(0)}°
+                      </td>
+                    ))}
+                  </tr>
+                  <tr>
                     <td>Heladas/mes</td>
                     {futureMonths.map((month) => (
                       <td key={month} className={month === currentMonth ? 'now' : ''}>
